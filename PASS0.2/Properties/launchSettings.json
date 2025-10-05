@@ -1,7 +1,8 @@
 {
   "profiles": {
     "PASS0.2": {
-      "commandName": "Project"
+      "commandName": "Project",
+      "commandLineArgs": "--rules rules.ru.json --input \"!ЗАП25-03440168.txt\"\r\n"
     }
   }
 }

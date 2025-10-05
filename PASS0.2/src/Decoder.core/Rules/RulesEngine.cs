@@ -1,6 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
-using System;
 using System.Text.RegularExpressions;
 using Decoder.Core.Config;
 using Decoder.Core.Domain;
@@ -28,13 +28,13 @@ public sealed class RulesEngine
 
     public List<string> Generate(List<TelegramIntent> intents)
     {
-        // 1) Сбор контекста (Train, Date, Car, Section, Seats, Hold, Z/U/A)
+        // 1) Сбор контекста
         var ctx = ExtractContext(intents);
 
         // 2) Определение подтипа и сценария сборки
-        var (subtype, buildSpec) = ResolveRouting(intents);
+        var (subtype, buildSpec) = ResolveRouting(intents, ctx);
 
-        // 3) Собрать базовые ключи
+        // 3) Сбор команд
         var outputs = new List<string>();
         foreach (var line in buildSpec)
         {
@@ -60,7 +60,7 @@ public sealed class RulesEngine
             // B
             keys.Set("B", ctx.Car.Number + (ctx.Car.Subtype is not null ? ctx.Car.Subtype : string.Empty));
 
-            // Дополнительные включаемые ключи по сценариям
+            // Дополнительные ключи
             foreach (var k in line.IncludeKeys)
             {
                 switch (k)
@@ -69,10 +69,9 @@ public sealed class RulesEngine
                         if (ctx.Hold is not null)
                         {
                             var g = ctx.Hold.Code + (ctx.Hold.Term ?? "");
-                            // если просили снять бронь: добавляем " Gxx G00"
                             keys.Set("G", g);
                             if (Regex.IsMatch(ctx.Hold.Code, @"^G\d{2}$"))
-                                keys.Set("G", g.Replace(ctx.Hold.Code, ctx.Hold.Code + " G00")); // простейший вариант "G09 G00"
+                                keys.Set("G", g.Replace(ctx.Hold.Code, ctx.Hold.Code + " G00"));
                         }
                         break;
                     case "M":
@@ -96,7 +95,7 @@ public sealed class RulesEngine
                 }
             }
 
-            // Дополнительные условия requiredWhen
+            // Доп. условия requiredWhen
             var st = _rules.Subtypes[subtype];
             if (st.RequiredWhen is not null)
             {
@@ -104,7 +103,9 @@ public sealed class RulesEngine
                 {
                     if (rw.If == "car_on_partial_route" && ctx.Flags.CarOnPartialRoute)
                     {
-                        foreach (var add in rw.Add) if (!keys.Has(add)) keys.Set(add, ctx.Section?.FromCode ?? "");
+                        foreach (var add in rw.Add)
+                            if (!keys.Has(add))
+                                keys.Set(add, ctx.Section?.FromCode ?? "");
                     }
                 }
             }
@@ -120,8 +121,16 @@ public sealed class RulesEngine
         return outputs;
     }
 
-    private (string subtype, List<BuildSpec> build) ResolveRouting(List<TelegramIntent> intents)
+    private (string subtype, List<BuildSpec> build) ResolveRouting(List<TelegramIntent> intents, BuildContext ctx)
     {
+        // Если эталонная дата — всегда S01M
+        if (ctx.Date.Kind == DateKind.Etalon)
+        {
+            return ("S01M", new List<BuildSpec> {
+                new() { Line = 1, IncludeKeys = new List<string> { "Z", "U", "A" } }
+            });
+        }
+
         var names = intents.Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var r in _rules.Routing.Rules)
         {
@@ -129,12 +138,13 @@ public sealed class RulesEngine
                 return (r.UseSubtype, r.Build.OrderBy(b => b.Line).ToList());
         }
 
-        // fallback
-        // по умолчанию S16M
+        // fallback: по умолчанию S16M
         var fallbackSubtype = "S16M";
         var include = _rules.Routing.Fallback.TryGetValue(fallbackSubtype, out var inc)
             ? inc : new List<string> { "M", "G", "C", "T" };
-        return (fallbackSubtype, new List<BuildSpec> { new() { Line = 1, IncludeKeys = include } });
+        return (fallbackSubtype, new List<BuildSpec> {
+            new() { Line = 1, IncludeKeys = include }
+        });
     }
 
     private BuildContext ExtractContext(List<TelegramIntent> intents)
@@ -152,65 +162,95 @@ public sealed class RulesEngine
             switch (it.Name)
             {
                 case "ByTrain":
-                    n = it.Args.TryGetValue("train", out var tn) ? tn : n; break;
+                    n = it.Args.TryGetValue("train", out var tn) ? tn : n;
+                    break;
+
                 case "ByThread":
-                    thread = it.Args.TryGetValue("thread", out var th) ? th : thread; break;
+                    thread = it.Args.TryGetValue("thread", out var th) ? th : thread;
+                    break;
+
                 case "ByDate":
-                    if (it.Args.TryGetValue("date", out var ds))
+                    if (it.Args.TryGetValue("date", out var ds) && !string.IsNullOrWhiteSpace(ds))
                     {
-                        var parts = ds.Split('/');
-                        d = Normalizers.DateToDdMm(parts[0], parts[1]);
+                        var (dd, mm) = SplitDdMm(ds);
+                        d = Normalizers.DateToDdMm(dd, mm);
                         dk = DateKind.Working;
                     }
                     break;
+
                 case "ByDateRange":
-                    d = Normalizers.DateRangeToDdMm(
-                        it.Args["from"].Split('/')[0], it.Args["from"].Split('/')[1],
-                        it.Args["to"].Split('/')[0], it.Args["to"].Split('/')[1]);
-                    dk = DateKind.Working;
-                    break;
+                    {
+                        var (fd, fm) = SplitDdMm(it.Args["from"]);
+                        var (td, tm) = SplitDdMm(it.Args["to"]);
+                        d = Normalizers.DateRangeToDdMm(fd, fm, td, tm);
+                        dk = DateKind.Working;
+                        break;
+                    }
+
                 case "ByEtalon":
                     dk = DateKind.Etalon;
-                    d = it.Args.TryGetValue("date", out var de) && !string.IsNullOrWhiteSpace(de)
-                        ? "Ю" + Normalizers.DateToDdMm(de.Split('/')[0], de.Split('/')[1])
-                        : "Ю";
+                    if (it.Args.TryGetValue("date", out var de) && !string.IsNullOrWhiteSpace(de))
+                    {
+                        var (dd, mm) = SplitDdMm(de);
+                        d = "Ю" + Normalizers.DateToDdMm(dd, mm);
+                    }
+                    else
+                    {
+                        d = "Ю";
+                    }
                     break;
+
                 case "ByCar":
-                    car = it.Args["car"]; break;
+                    car = it.Args["car"];
+                    break;
+
                 case "BySection":
                     {
                         var fromName = it.Args["from"];
                         var toName = it.Args["to"];
                         var (from, to) = _stations.ResolveSection(fromName, toName);
                         section = new SectionRef(from, to);
+                        break;
                     }
-                    break;
+
                 case "OpenSeats":
-                    seats = new SeatsInterval(Normalizers.NormalizeSeats(it.Args["seats"])); break;
+                    seats = new SeatsInterval(Normalizers.NormalizeSeats(it.Args["seats"]));
+                    break;
+
                 case "RemoveHold":
-                    hold = new HoldSpec("G" + it.Args["hold"], null); break;
+                    hold = new HoldSpec("G" + it.Args["hold"], null);
+                    break;
+
                 case "HoldTerm":
-                    hold = new HoldSpec("G" + it.Args["hold"], it.Args.TryGetValue("term", out var t) ? t : null); break;
+                    hold = new HoldSpec("G" + it.Args["hold"],
+                        it.Args.TryGetValue("term", out var t) ? t : null);
+                    break;
+
                 case "SetLoadPercent":
                     {
-                        var z1 = it.Args.TryGetValue("z1", out var zval) ? zval : null;
-                        var z2 = it.Args.TryGetValue("z2", out var zval2) ? zval2 : null;
-                        z = z2 is { Length: > 0 } ? $"{z1}/{z2}" : z1;
+                        var z1 = it.Abs("z1");
+                        var z2 = it.Abs("z2");
+                        z = !string.IsNullOrEmpty(z2) ? $"{z1}/{z2}" : z1;
+                        break;
                     }
-                    break;
+
                 case "SetTariffBoundary":
-                    u = it.Args.TryGetValue("u", out var uv) ? uv : null; break;
+                    u = it.Abs("u");
+                    break;
+
                 case "SetBrand":
-                    a = it.Args.TryGetValue("a", out var av) ? av : null; break;
+                    a = it.Abs("a");
+                    break;
             }
         }
 
         var flags = new ContextFlags();
         foreach (var tf in _rules.Defaults.Terminal) flags.TerminalFlags.Add(tf);
 
-        // Определяем признак "вагон на части маршрута"
+        // частичный маршрут — только если удалось вычислить код станции
         var carOnPartial = _topology.IsCarOnPartialRoute(n, thread, car);
-        flags.CarOnPartialRoute = carOnPartial;
+        if (carOnPartial && section?.FromCode != null)
+            flags.CarOnPartialRoute = true;
 
         return new BuildContext
         {
@@ -226,4 +266,37 @@ public sealed class RulesEngine
             Flags = flags
         };
     }
+
+    // --- Helpers -------------------------------------------------------------
+
+    /// <summary>
+    /// Разбор даты: дд/мм, дд.мм, дд-мм или слитно ддмм.
+    /// </summary>
+    private static (string dd, string mm) SplitDdMm(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new FormatException("Пустая дата.");
+
+        raw = raw.Trim();
+
+        var m = Regex.Match(raw, @"^(?<d>\d{1,2})[.\-\/]?(?<m>\d{1,2})$");
+        if (m.Success)
+            return (m.Groups["d"].Value.PadLeft(2, '0'),
+                    m.Groups["m"].Value.PadLeft(2, '0'));
+
+        var parts = raw.Split(new[] { '/', '.', '-' },
+            StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && parts[0].All(char.IsDigit) && parts[1].All(char.IsDigit))
+            return (parts[0].PadLeft(2, '0'), parts[1].PadLeft(2, '0'));
+
+        throw new FormatException($"Не удалось разобрать дату: '{raw}'");
+    }
+}
+
+file static class IntentExt
+{
+    public static string? Abs(this TelegramIntent it, string key)
+        => it.Args.TryGetValue(key, out var v)
+            ? (string.IsNullOrWhiteSpace(v) ? null : v)
+            : null;
 }

@@ -1,10 +1,15 @@
-﻿namespace Decoder.Core.References;
-
-public interface IStationDirectory
+﻿namespace Decoder.Core.References
 {
-    /// <summary>Вернёт код станции (7 знаков) по её названию (кейсы и пробелы игнорируются).</summary>
-    string? ResolveCode(string name);
+    public interface IStationDirectory
+    {
+        // Бросает исключение, если не нашли станцию
+        string ResolveCode(string name);
 
-    /// <summary>Резолвит участок: пара названий -> пара кодов. Возвращает (from,to) или (null,null).</summary>
-    (string? from, string? to) ResolveSection(string fromName, string toName);
+        // Возвращает пару кодов (from, to), тоже с исключением при отсутствии
+        (string from, string to) ResolveSection(string fromName, string toName);
+
+        // Try-варианты (на них удобно опираться внутри реализации)
+        bool TryGetCodeByName(string name, out string code);
+        bool TryGetNameByCode(string code, out string name);
+    }
 }
