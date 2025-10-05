@@ -19,19 +19,28 @@ public static class Normalizers
 
     public static string NormalizeSeats(string raw)
     {
-        // Удаляем пробелы, приводим к "M18-18,20-24"
         var cleaned = Regex.Replace(raw, @"\s+", "");
-        // Дополняем одиночные "18" до "18-18"
+
         var parts = cleaned.Split(',', StringSplitOptions.RemoveEmptyEntries);
         var norm = new List<string>(parts.Length);
+
         foreach (var p in parts)
         {
-            if (p.Contains('-'))
-                norm.Add(p);
+            var range = p.Split('-');
+            if (range.Length == 2)
+            {
+                var from = int.Parse(range[0]).ToString();
+                var to = int.Parse(range[1]).ToString();
+                norm.Add($"{from}-{to}");
+            }
             else
-                norm.Add($"{p}-{p}");
+            {
+                var num = int.Parse(p).ToString();
+                norm.Add($"{num}-{num}");
+            }
         }
-        return "M" + string.Join(",", norm);
+        // Возвращаем БЕЗ префикса M - он добавится в P06Command
+        return string.Join(",", norm);
     }
 
     public static bool IsStationCode(string? s) => !string.IsNullOrWhiteSpace(s) && Regex.IsMatch(s, @"^\d{7}$");

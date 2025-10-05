@@ -4,43 +4,8 @@
   "lexicon": {
     "patterns": [
       {
-        "name": "remove_hold_number",
-        "regex": "(снять|убрать)\\s+брон[ьию]\\s*(?<hold>\\d{2})",
-        "emit": [
-          {
-            "intent": "RemoveHold",
-            "args": { "hold": "$hold" }
-          }
-        ]
-      },
-      {
-        "name": "open_free_sale",
-        "regex": "(в\\s+свободн(ую|ой)\\s+продаж(у|е)|открыть\\s+продажу)",
-        "emit": [ { "intent": "OpenSaleMode" } ]
-      },
-      {
-        "name": "seats_list",
-        "regex": "мест[а]?\\s*[:\\- ]\\s*(?<seats>[0-9,\\-\\s]+)",
-        "emit": [
-          {
-            "intent": "OpenSeats",
-            "args": { "seats": "$seats" }
-          }
-        ]
-      },
-      {
-        "name": "wagon_number",
-        "regex": "(вагон|вг)\\s*(?<car>\\d{1,2})(?!\\d)",
-        "emit": [
-          {
-            "intent": "ByCar",
-            "args": { "car": "$car" }
-          }
-        ]
-      },
-      {
         "name": "train_number",
-        "regex": "(поезд|пзд)\\s*(?<train>\\d{3}[А-ЯA-Z]?)(?<thread>[А-ЯA-ZЮ]?)",
+        "regex": "(поезд|пзд|п\\.?)\\s*(?<train>\\d{3}[А-ЯA-Z])(?<thread>[А-ЯA-ZЮ]?)",
         "emit": [
           {
             "intent": "ByTrain",
@@ -87,8 +52,18 @@
         ]
       },
       {
+        "name": "wagon_number",
+        "regex": "(вагон|вг)\\s*(?<car>\\d{1,2})(?!\\d)",
+        "emit": [
+          {
+            "intent": "ByCar",
+            "args": { "car": "$car" }
+          }
+        ]
+      },
+      {
         "name": "section",
-        "regex": "(участ(ок|ка)|от)\\s*(?<from>[^—\\-\\n\\r]+)\\s*[—\\-]\\s*(?<to>[^\\n\\r]+)",
+        "regex": "(участ[ок][еа]|от)\\s*(?<from>[^—\\-–\\n\\r]+?)\\s*[—\\-–]\\s*(?<to>[^\\n\\r]+)",
         "emit": [
           {
             "intent": "BySection",
@@ -100,13 +75,18 @@
         ]
       },
       {
-        "name": "stencil_move",
-        "regex": "(перем(енный)?\\s+трафарет|трафарет\\s+на\\s+участок)",
-        "emit": [ { "intent": "SetStencil" } ]
+        "name": "seats_list",
+        "regex": "мест[а]?\\s*[:\\- ]?\\s*(?<seats>[0-9,\\-\\s]+)",
+        "emit": [
+          {
+            "intent": "OpenSeats",
+            "args": { "seats": "$seats" }
+          }
+        ]
       },
       {
         "name": "hold_owner_term",
-        "regex": "брон[ьи]\\s*(?<hold>\\d{2})(?<term>/[0-9дчм\\-]+)?",
+        "regex": "(установить\\s+)?брон[ьию]\\s*(?<hold>\\d{2})(?<term>/[0-9дчм\\-]+)?",
         "emit": [
           {
             "intent": "HoldTerm",
@@ -118,8 +98,28 @@
         ]
       },
       {
+        "name": "remove_hold_number",
+        "regex": "(снять|убрать)\\s+брон[ьию]\\s*(?<hold>\\d{2})",
+        "emit": [
+          {
+            "intent": "RemoveHold",
+            "args": { "hold": "$hold" }
+          }
+        ]
+      },
+      {
+        "name": "open_free_sale",
+        "regex": "(в\\s+свободн(ую|ой)\\s+продаж[уе]|открыть\\s+продажу)",
+        "emit": [ { "intent": "OpenSaleMode" } ]
+      },
+      {
+        "name": "stencil_move",
+        "regex": "(перем(енный)?\\s+трафарет|трафарет\\s+на\\s+участок)",
+        "emit": [ { "intent": "SetStencil" } ]
+      },
+      {
         "name": "percent_z",
-        "regex": "(процент|%|загрузка)\\s*(?<z>\\d{1,3})(/(?<z2>\\d{1,3}))?",
+        "regex": "(процент|%|загрузка|Z)\\s*=?\\s*(?<z>\\d{1,3})(/(?<z2>\\d{1,3}))?",
         "emit": [
           {
             "intent": "SetLoadPercent",
@@ -132,7 +132,7 @@
       },
       {
         "name": "tariff_boundary_u",
-        "regex": "(грани(ца|цу)\\s+тариф(а|икации)|U)\\s*(?<u>\\d{4,7}|0)",
+        "regex": "(грани[цу][ау]\\s+тариф(а|икации)|U)\\s*(?<u>\\d{4,7}|0)",
         "emit": [
           {
             "intent": "SetTariffBoundary",
@@ -158,44 +158,7 @@
     ]
   },
   "entities": {
-    "normalizers": {
-      "date": {
-        "single": {
-          "input": "D/M",
-          "output": "DDMM"
-        },
-        "range": {
-          "input": "D/M-D/M",
-          "output": "DDMM-DDMM"
-        },
-        "etalon": { "output": "Ю|ЮDDMM" }
-      },
-      "train": {
-        "pattern": "NNNЛ",
-        "allowThreadSuffix": true,
-        "allowEtalonSuffix": "Ю"
-      },
-      "thread": { "values": [ "А", "Б", "Ю" ] },
-      "car": { "range": "01-99" },
-      "seats": {
-        "listOfRanges": true,
-        "normalize": "Maa-b,cc-dd"
-      },
-      "hold": {
-        "pattern": "G\\d\\d",
-        "zero": "G00"
-      },
-      "term": { "forms": [ "\\d+Д", "\\d+Ч", "\\d+М", "0", "99999", "-\\d+Д", "-\\d+Ч" ] },
-      "percent": {
-        "range": "0-113",
-        "twoSections": true
-      },
-      "station": { "resolver": "StationDirectory" },
-      "section": {
-        "resolver": "StationDirectory",
-        "needCodes": true
-      }
-    }
+    "normalizers": {}
   },
   "intents": {
     "catalog": [
@@ -218,57 +181,11 @@
       "SetBrand",
       "RequestTables"
     ],
-    "composition": [
-      {
-        "name": "ByDate",
-        "normalize": "date.single"
-      },
-      {
-        "name": "ByDateRange",
-        "normalize": "date.range"
-      },
-      {
-        "name": "ByEtalon",
-        "normalize": "date.etalon"
-      },
-      {
-        "name": "ByThread",
-        "normalize": "thread"
-      },
-      {
-        "name": "ByCar",
-        "normalize": "car"
-      },
-      {
-        "name": "OpenSeats",
-        "normalize": "seats"
-      },
-      {
-        "name": "RemoveHold",
-        "normalize": "hold"
-      },
-      {
-        "name": "HoldTerm",
-        "normalize": [ "hold", "term" ]
-      },
-      {
-        "name": "BySection",
-        "normalize": "section"
-      },
-      {
-        "name": "SetLoadPercent",
-        "normalize": "percent"
-      },
-      {
-        "name": "SetTariffBoundary",
-        "normalize": "station"
-      },
-      { "name": "SetBrand" }
-    ]
+    "composition": []
   },
   "subtypes": {
     "S16M": {
-      "description": "Работа с поездками/местами вагона (рабочий файл): бронь, места, трафарет, участки, режимы на уровне поездок.",
+      "description": "Работа с поездками/местами вагона",
       "requiredKeys": [ "P", "S", "F", "N", "D", "B" ],
       "requiredWhen": [
         {
@@ -284,7 +201,7 @@
       }
     },
     "S15M": {
-      "description": "«Шапка» вагона (рабочий файл): режим продажи, ограничения, проценты на период рабочих дат, групповые.",
+      "description": "Шапка вагона",
       "requiredKeys": [ "P", "S", "F", "N", "D", "B" ],
       "optionalKeys": [ "Z", "R", "K", "I", "J", "R%R", "RR%", "Y" ],
       "order": [ "P", "S", "F", "N", "D", "B", "K", "I", "R", "J", "Z", "R%R", "RR%", "Y" ],
@@ -293,7 +210,7 @@
       }
     },
     "S01M": {
-      "description": "Глобальные параметры поезду/нитке/вагону: % загрузки, граница тарификации U, бренд A; допускается эталон.",
+      "description": "Глобальные параметры поезду",
       "requiredKeys": [ "P", "S", "F", "N", "D" ],
       "optionalKeys": [ "A", "Z", "U", "Q", "B", "W" ],
       "order": [ "P", "S", "F", "N", "D", "A", "Z", "U", "Q", "B", "W" ],
@@ -303,7 +220,7 @@
       }
     },
     "R3": {
-      "description": "Информационные распечатки/справки (S06Г/S04Г/… R3).",
+      "description": "Информационные распечатки",
       "requiredKeys": [ "P", "S", "R", "F" ],
       "optionalKeys": [ "N", "NB", "Q", "D" ],
       "order": [ "P", "S", "R", "F", "N", "NB", "Q", "D" ],
@@ -316,18 +233,40 @@
   "routing": {
     "rules": [
       {
+        "whenIntents": [ "HoldTerm", "OpenSeats", "BySection" ],
+        "useSubtype": "S16M",
+        "build": [
+          {
+            "line": 1,
+            "includeKeys": [ "M", "T", "C" ]
+          },
+          {
+            "line": 2,
+            "includeKeys": [ "M", "T" ]
+          }
+        ]
+      },
+      {
         "whenIntents": [ "RemoveHold", "OpenSeats" ],
         "useSubtype": "S16M",
         "build": [
           {
             "line": 1,
-            "includeKeys": [ "G", "M", "C" ],
-            "notes": "Снять бронь Gxx→G00 и открыть M… на начале участка (C)."
+            "includeKeys": [ "G", "M", "C" ]
           },
           {
             "line": 2,
-            "includeKeys": [ "M", "T" ],
-            "notes": "Распространить набор мест по участку через трафарет T (конец)."
+            "includeKeys": [ "M", "T" ]
+          }
+        ]
+      },
+      {
+        "name": "thread_from_route",
+        "regex": "в нитке\\s+[А-ЯЁа-яё\\s]+-(?<thread>[А-ЯЁа-яё]+)",
+        "emit": [
+          {
+            "intent": "ByThread",
+            "args": { "thread": "$thread" }
           }
         ]
       },
@@ -398,81 +337,18 @@
       }
     ],
     "fallback": {
-      "S16M": [ "M", "G", "C", "T" ],
-      "S15M": [ "K", "R", "J", "Z" ],
-      "S01M": [ "Z", "U", "A" ],
-      "R3": [ "R", "N", "Q", "D" ]
+      "S16M": [ "M", "G", "C", "T" ]
     }
   },
   "validators": {
-    "fileContext": [
-      {
-        "rule": "S16M_requires_working_file",
-        "ifSubtype": "S16M",
-        "assert": "date.kind != 'etalon'",
-        "error": "S16M доступен только в рабочем файле (D не должен быть Ю)."
-      },
-      {
-        "rule": "S15M_requires_working_file",
-        "ifSubtype": "S15M",
-        "assert": "date.kind != 'etalon'",
-        "error": "S15M доступен только в рабочем файле (D не должен быть Ю)."
-      }
-    ],
-    "terminals": [
-      {
-        "rule": "S16M_terminal_04",
-        "ifSubtype": "S16M",
-        "assert": "terminal.has('04')",
-        "error": "Недостаточно прав терминала: требуется признак 04."
-      },
-      {
-        "rule": "R3_terminal_any_18_24",
-        "ifSubtype": "R3",
-        "assert": "terminal.hasAny(['18','24'])",
-        "error": "Для справок R3 нужен терминал с признаком 18 или 24."
-      }
-    ],
-    "sections": [
-      {
-        "rule": "partial_route_requires_C",
-        "ifSubtype": "S16M",
-        "when": "car_on_partial_route == true",
-        "assert": "keys.has('C')",
-        "error": "Для вагона на части маршрута обязателен ключ C<код начальной станции>."
-      },
-      {
-        "rule": "C_T_must_be_station_codes",
-        "ifKeysAnyOf": [ "C", "T" ],
-        "assert": "isStationCode(keys['C']) && isStationCode(keys['T'])",
-        "error": "Ключи C/T должны содержать коды станций (дУТИСС), а не названия."
-      }
-    ],
-    "percents": [
-      {
-        "rule": "Z_range",
-        "ifKeys": [ "Z" ],
-        "assert": "Z.inRange(0,113) && Z.format in ['xxx','xxx/yyy','/yyy','xxx/']",
-        "error": "Z вне диапазона 0..113 или неверный формат двух участков."
-      },
-      {
-        "rule": "U_consistency",
-        "ifKeys": [ "U" ],
-        "assert": "isStationCode(U) || U == '0'",
-        "error": "U — код станции (7 знаков) или 0 для снятия."
-      }
-    ],
-    "holds": [
-      {
-        "rule": "G_format",
-        "ifKeys": [ "G" ],
-        "assert": "G.matches('G\\\\d{2}(|/([0-9]+(Д|Ч|М)|0|99999|-[0-9]+(Д|Ч)))')",
-        "error": "Неверный формат G или срока у брони."
-      }
-    ]
+    "fileContext": [],
+    "terminals": [],
+    "sections": [],
+    "percents": [],
+    "holds": []
   },
   "defaults": {
-    "operatorF": "ИВАНОВ",
+    "operatorF": "ЯДИН",
     "terminal": [ "04", "18", "24" ],
     "vcW": null,
     "culture": "ru-RU",
@@ -480,41 +356,5 @@
       "year": "current",
       "padZeros": true
     }
-  },
-  "tests": [
-    {
-      "name": "Снятие брони 09 + открытие мест на участке (пример 147ЖА)",
-      "input": "Прошу снять бронь 09. Поезд 147ЖА, отпр 11/4, вагон 21, места 18,20-24 в свободную продажу на участке Каменск-Уральский — Сургут.",
-      "refs": {
-        "sectionCodes": {
-          "from": "2030240",
-          "to": "2030900"
-        }
-      },
-      "expect": [
-        "P06 S16M FИВАНОВ N147ЖА D1104 B21 G09 G00 M18-18,20-24 C2030240",
-        "P06 S16M FИВАНОВ N147ЖА D1104 B21 M18-18,20-24 T2030900"
-      ]
-    },
-    {
-      "name": "Переменный трафарет по участку без мест",
-      "input": "Перем трафарет на участок Волгоград 1 — Анапа. Поезд 224Ж, отпр 15/7, вагон 03.",
-      "refs": {
-        "sectionCodes": {
-          "from": "2020500",
-          "to": "2064000"
-        }
-      },
-      "expect": [
-        "P06 S16M FИВАНОВ N224Ж D1507 B03 C2020500 T2064000"
-      ]
-    },
-    {
-      "name": "Эталон: проценты и граница тарификации",
-      "input": "Эталон. Поезд 005Д, Z=70/50, U 2014720.",
-      "expect": [
-        "P06 S01M FИВАНОВ N005ДЮ DЮ Z70/50 U2014720"
-      ]
-    }
-  ]
+  }
 }

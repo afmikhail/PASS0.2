@@ -25,10 +25,7 @@ public sealed class KeyBag
         {
             if (_kv.TryGetValue(k, out var v))
             {
-                if (k is "P" or "S" or "R") // эти печатаем как есть (без префикса)
-                    sb.Append($"{k}{v} ");
-                else
-                    sb.Append($"{k}{v} ");
+                sb.Append($"{k}{v} ");
             }
         }
         return sb.ToString().TrimEnd();

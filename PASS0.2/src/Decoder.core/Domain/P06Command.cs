@@ -1,13 +1,29 @@
 ﻿using System.Collections.Generic;
 using System;
 
-namespace Decoder.Core.Domain;
-
-public sealed class P06Command
+namespace Decoder.Core.Domain
 {
-    public required string Subtype { get; init; } // S16M/S15M/S01M/R3...
-    public required KeyBag Keys { get; init; }
-    public override string ToString() => Keys.BuildOrdered(Order);
+    public sealed class P06Command
+    {
+        private readonly Dictionary<string, string> _keys;
 
-    public IReadOnlyList<string> Order { get; init; } = Array.Empty<string>();
+        public P06Command(Dictionary<string, string> keys)
+        {
+            _keys = keys;
+        }
+
+        public override string ToString()
+        {
+            var order = new[] { "F", "S", "N", "D", "B", "M", "C", "T", "U", "A", "G", "Z" };
+            var sb = new System.Text.StringBuilder("P06");
+
+            foreach (var k in order)
+            {
+                if (_keys.TryGetValue(k, out var v) && !string.IsNullOrWhiteSpace(v))
+                    sb.Append(k).Append(v);
+            }
+
+            return sb.ToString();
+        }
+    }
 }

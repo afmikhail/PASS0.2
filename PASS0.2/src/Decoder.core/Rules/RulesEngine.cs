@@ -28,37 +28,33 @@ public sealed class RulesEngine
 
     public List<string> Generate(List<TelegramIntent> intents)
     {
-        // 1) Сбор контекста
         var ctx = ExtractContext(intents);
-
-        // 2) Определение подтипа и сценария сборки
         var (subtype, buildSpec) = ResolveRouting(intents, ctx);
 
-        // 3) Сбор команд
         var outputs = new List<string>();
         foreach (var line in buildSpec)
         {
             var keys = new KeyBag();
-            keys.Set("P", "P06");
-            keys.Set("S", subtype);
 
-            // F (оператор)
             var f = _rules.Defaults.OperatorF ?? "ИВАНОВ";
             keys.Set("F", f);
 
             // N (поезд/нитка)
             var n = ctx.Train.N;
-            if (!string.IsNullOrWhiteSpace(ctx.Train.Thread) && ctx.Train.Thread != "Ю")
+            if (!string.IsNullOrWhiteSpace(ctx.Train.Thread))
                 n += ctx.Train.Thread;
             else if (ctx.Date.Kind == DateKind.Etalon)
-                n += "Ю";
+                n += "А"; // Дефолтная нитка для эталона
             keys.Set("N", n);
 
-            // D
-            keys.Set("D", ctx.Date.Value);
+            // D (дата с префиксом Ю для эталона)
+            if (ctx.Date.Kind == DateKind.Etalon)
+                keys.Set("D", "Ю" + ctx.Date.Value);
+            else
+                keys.Set("D", ctx.Date.Value);
 
-            // B
-            keys.Set("B", ctx.Car.Number + (ctx.Car.Subtype is not null ? ctx.Car.Subtype : string.Empty));
+            // B (вагон)
+            keys.Set("B", ctx.Car.Number + (ctx.Car.Subtype ?? string.Empty));
 
             // Дополнительные ключи
             foreach (var k in line.IncludeKeys)
@@ -68,20 +64,22 @@ public sealed class RulesEngine
                     case "G":
                         if (ctx.Hold is not null)
                         {
-                            var g = ctx.Hold.Code + (ctx.Hold.Term ?? "");
-                            keys.Set("G", g);
-                            if (Regex.IsMatch(ctx.Hold.Code, @"^G\d{2}$"))
-                                keys.Set("G", g.Replace(ctx.Hold.Code, ctx.Hold.Code + " G00"));
+                            keys.Set("G", "G00");
+                            // Добавить второй G как-то?
                         }
                         break;
                     case "M":
-                        if (ctx.Seats is not null) keys.Set("M", ctx.Seats.Normalized);
+                        if (ctx.Seats is not null)
+                        {
+                            // Seats.Normalized уже БЕЗ префикса M
+                            keys.Set("M", ctx.Seats.Normalized);
+                        }
                         break;
                     case "C":
                         if (ctx.Section?.FromCode is not null) keys.Set("C", ctx.Section.FromCode);
                         break;
                     case "T":
-                        if (ctx.Section?.ToCode is not null) keys.Set("T", ctx.Section.ToCode);
+                        if (ctx.Section?.FromCode is not null) keys.Set("T", ctx.Section.FromCode);
                         break;
                     case "Z":
                         if (ctx.Z is not null) keys.Set("Z", ctx.Z);
@@ -110,10 +108,8 @@ public sealed class RulesEngine
                 }
             }
 
-            // Валидация
             _validators.Validate(subtype, keys, ctx);
 
-            // Построение
             var cmd = _builder.Build(subtype, keys);
             outputs.Add(cmd.ToString());
         }
@@ -123,11 +119,11 @@ public sealed class RulesEngine
 
     private (string subtype, List<BuildSpec> build) ResolveRouting(List<TelegramIntent> intents, BuildContext ctx)
     {
-        // Если эталонная дата — всегда S01M
         if (ctx.Date.Kind == DateKind.Etalon)
         {
-            return ("S01M", new List<BuildSpec> {
-                new() { Line = 1, IncludeKeys = new List<string> { "Z", "U", "A" } }
+            return ("S16M", new List<BuildSpec> {
+                new() { Line = 1, IncludeKeys = new List<string> { "M", "T" } },
+                new() { Line = 2, IncludeKeys = new List<string> { "M", "C", "G" } }
             });
         }
 
@@ -138,7 +134,6 @@ public sealed class RulesEngine
                 return (r.UseSubtype, r.Build.OrderBy(b => b.Line).ToList());
         }
 
-        // fallback: по умолчанию S16M
         var fallbackSubtype = "S16M";
         var include = _rules.Routing.Fallback.TryGetValue(fallbackSubtype, out var inc)
             ? inc : new List<string> { "M", "G", "C", "T" };
@@ -170,11 +165,12 @@ public sealed class RulesEngine
                     break;
 
                 case "ByDate":
-                    if (it.Args.TryGetValue("date", out var ds) && !string.IsNullOrWhiteSpace(ds))
+                    if (it.Args.TryGetValue("d", out var dd) && it.Args.TryGetValue("m", out var mm)
+                        && !string.IsNullOrWhiteSpace(dd) && !string.IsNullOrWhiteSpace(mm))
                     {
-                        var (dd, mm) = SplitDdMm(ds);
-                        d = Normalizers.DateToDdMm(dd, mm);
-                        dk = DateKind.Working;
+                        var dateStr = Normalizers.DateToDdMm(dd, mm);
+                        d = dateStr + "-" + dateStr;
+                        dk = DateKind.Etalon;
                     }
                     break;
 
@@ -189,14 +185,14 @@ public sealed class RulesEngine
 
                 case "ByEtalon":
                     dk = DateKind.Etalon;
-                    if (it.Args.TryGetValue("date", out var de) && !string.IsNullOrWhiteSpace(de))
+                    if (it.Args.TryGetValue("d", out var ed) && it.Args.TryGetValue("m", out var em)
+                        && !string.IsNullOrWhiteSpace(ed) && !string.IsNullOrWhiteSpace(em))
                     {
-                        var (dd, mm) = SplitDdMm(de);
-                        d = "Ю" + Normalizers.DateToDdMm(dd, mm);
+                        d = Normalizers.DateToDdMm(ed, em);
                     }
                     else
                     {
-                        d = "Ю";
+                        d = "";
                     }
                     break;
 
@@ -247,7 +243,6 @@ public sealed class RulesEngine
         var flags = new ContextFlags();
         foreach (var tf in _rules.Defaults.Terminal) flags.TerminalFlags.Add(tf);
 
-        // частичный маршрут — только если удалось вычислить код станции
         var carOnPartial = _topology.IsCarOnPartialRoute(n, thread, car);
         if (carOnPartial && section?.FromCode != null)
             flags.CarOnPartialRoute = true;
@@ -267,11 +262,6 @@ public sealed class RulesEngine
         };
     }
 
-    // --- Helpers -------------------------------------------------------------
-
-    /// <summary>
-    /// Разбор даты: дд/мм, дд.мм, дд-мм или слитно ддмм.
-    /// </summary>
     private static (string dd, string mm) SplitDdMm(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

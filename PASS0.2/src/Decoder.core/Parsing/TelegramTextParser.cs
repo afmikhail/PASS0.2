@@ -19,6 +19,18 @@ public sealed class TelegramTextParser
         {
             var rx = new Regex(p.Regex, RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
             var m = rx.Match(text);
+            if (p.Name == "date_single")
+            {
+                Console.WriteLine($"[DEBUG] Pattern: {p.Regex}");
+                Console.WriteLine($"[DEBUG] Text around 'отпр': {text.Substring(text.IndexOf("отпр"), 20)}");
+                Console.WriteLine($"[DEBUG] Match success: {m.Success}");
+                if (m.Success)
+                {
+                    Console.WriteLine($"[DEBUG] Groups: d={m.Groups["d"].Value}, m={m.Groups["m"].Value}");
+                }
+            }
+
+            
             if (!m.Success) continue;
 
             foreach (var e in p.Emit)
